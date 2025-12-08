@@ -4,9 +4,10 @@
   "private": true,
   "dependencies": {
     "ajv": "^8.12.0",
-    "axios": "^1.6.0",
+    "axios": "^1.13.2",
     "cra-template": "1.2.0",
-    "qrcode.react": "^3.1.0",
+    "qr-scanner": "^1.4.2",
+    "qrcode.react": "^3.2.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-qr-scanner": "^1.0.0-alpha.11",

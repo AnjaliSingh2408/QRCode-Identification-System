@@ -1,15 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import QrScanner from 'react-qr-scanner';
 import axios from 'axios';
 
 const Scanner = () => {
-  const [status, setStatus] = useState('IDLE'); // IDLE, SCANNING, GRANTED, DENIED, TIMEOUT
-  const [scanResult, setScanResult] = useState('');
+  const [status, setStatus] = useState('IDLE'); 
   const [serverData, setServerData] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
-  const [timeLeft, setTimeLeft] = useState(120); // 2 Minutes
+  const [timeLeft, setTimeLeft] = useState(120);
+  const [previewUrl, setPreviewUrl] = useState(null); // NEW: preview Cloudinary or local
+  const [uploading, setUploading] = useState(false);   // NEW: upload indicator
 
-  // Feature: Timeout Logic (Keep this)
   useEffect(() => {
     let timer;
     if (status === 'IDLE' && timeLeft > 0) {
@@ -20,62 +19,82 @@ const Scanner = () => {
     return () => clearInterval(timer);
   }, [status, timeLeft]);
 
-  const handleScan = (result, error) => {
-    if (result && result?.text !== scanResult && status === 'IDLE') {
-      setScanResult(result?.text);
-      verifyPass(result?.text);
-    }
-  };
-  const handleError = (error) => {
-    // Yeh browser error ko terminal mein print karega
-    console.error("New Scanner Component Error:", error);
-};
+  // NEW: handle file -> upload to backend as form-data
+  const handleImageUpload = async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
 
-  const verifyPass = (token) => {
+    setUploading(true);
     setStatus('SCANNING');
-    
-    // Geolocation Logic (Keep this)
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => sendRequest(token, position.coords.latitude, position.coords.longitude),
-        () => sendRequest(token, null, null)
-      );
-    } else {
-      sendRequest(token, null, null);
+    setErrorMsg('');
+    setServerData(null);
+    setPreviewUrl(null);
+
+    try {
+      // Build form data
+      const formData = new FormData();
+      formData.append('qrImage', file);
+
+      // Optionally include geolocation
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          async (position) => {
+            formData.append('geoLat', position.coords.latitude);
+            formData.append('geoLong', position.coords.longitude);
+
+            await sendImageToServer(formData);
+          },
+          async () => {
+            formData.append('geoLat', '');
+            formData.append('geoLong', '');
+            await sendImageToServer(formData);
+          }
+        );
+      } else {
+        formData.append('geoLat', '');
+        formData.append('geoLong', '');
+        await sendImageToServer(formData);
+      }
+    } catch (err) {
+      setErrorMsg('Upload failed');
+      setStatus('DENIED');
+      setUploading(false);
     }
   };
 
-  const sendRequest = async (token, lat, long) => {
+  // NEW: actual upload call
+  const sendImageToServer = async (formData) => {
     try {
-      const res = await axios.post('http://localhost:3000/verify-qr', { token, geoLat: lat, geoLong: long });
-      
-      // Feature: Show User Details
-      setServerData(res.data.userData); 
+      const res = await axios.post('http://localhost:3000/api/verify/qr-image', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+
+      // res.data contains { status, imageUrl, userData }
+      setServerData(res.data.userData || null);
+      setPreviewUrl(res.data.imageUrl || null); // NEW: show stored image link
       setStatus('GRANTED');
-      
     } catch (err) {
-      // Feature: Wrong QR/Error Message Handling
-      setErrorMsg(err.response?.data?.reason || "UNKNOWN ERROR");
+      setErrorMsg(err.response?.data?.message || err.response?.data?.reason || 'UNKNOWN ERROR');
       setStatus('DENIED');
+    } finally {
+      setUploading(false);
     }
   };
 
   const resetScanner = () => {
     setStatus('IDLE');
-    setScanResult('');
     setServerData(null);
     setErrorMsg('');
-    setTimeLeft(120); // Reset timer
+    setTimeLeft(120);
+    setPreviewUrl(null);
+    setUploading(false);
   };
 
-  // --- RENDER UI ---
-
-  // Timeout Screen UI
   if (status === 'TIMEOUT') {
     return (
       <div style={{ textAlign: 'center', padding: '50px', backgroundColor: '#f0f0f0', border: '2px solid #333' }}>
         <h1 style={{ color: 'gray', fontSize: '24px' }}>SCANNER SLEEPING (2 MIN TIMEOUT)</h1>
-        <p style={{ marginBottom: '20px' }}>Camera turned off due to inactivity.</p>
+        <p style={{ marginBottom: '20px' }}>System inactive for too long.</p>
         <button onClick={resetScanner} style={{ padding: '10px 20px', backgroundColor: '#007bff', color: 'white', border: 'none', cursor: 'pointer' }}>
           WAKE UP SCANNER
         </button>
@@ -86,34 +105,33 @@ const Scanner = () => {
   const statusColor = status === 'GRANTED' ? 'green' : status === 'DENIED' ? 'red' : 'gray';
 
   return (
-    <div style={{ padding: '20px', textAlign: 'center', maxWidth: '500px', margin: '50px auto', border: `2px solid ${statusColor}` }}>
+    <div style={{ padding: '20px', textAlign: 'center', maxWidth: '600px', margin: '50px auto', border: `2px solid ${statusColor}` }}>
       <h2 style={{ color: statusColor, marginBottom: '20px' }}>GATE SECURITY CHECKPOINT</h2>
-      
-      {/* Timer Display */}
+
       {status === 'IDLE' && (
         <p style={{ fontSize: '12px', color: 'gray' }}>Auto-Off In: {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}</p>
       )}
 
-      {/* Scanner Box (Fixed size for reliable scanning) */}
+      {/* NEW: Upload box */}
       {(status === 'IDLE' || status === 'SCANNING') && (
-        <div style={{ width: '300px', height: '300px', margin: '15px auto', border: '1px solid #333', overflow: 'hidden' }}>
-            <QrScanner
-                // Naye component mein onResult ki jagah onDecode use hota hai
-                onDecode={handleScan} 
-                onError={handleError}
-                constraints={{ video: { facingMode: 'environment' } }}
-                videoStyle={{ width: '100%', height: '100%' }}
-                style={{ width: '100%', height: '100%' }}
-            />
+        <div style={{ margin: '20px auto' }}>
+          <input type="file" accept="image/*" onChange={handleImageUpload} style={{ padding: '10px', border: '1px solid #333' }} />
+          <p style={{ fontSize: '13px', marginTop: '8px' }}>{uploading ? 'Uploading & scanning...' : 'Upload QR code image (JPG/PNG)'}</p>
         </div>
       )}
 
-      {/* Status Output */}
+      {/* Show Cloudinary preview if available */}
+      {previewUrl && (
+        <div style={{ marginTop: '10px' }}>
+          <p style={{ fontSize: '12px', color: '#fff' }}>Stored Image:</p>
+          <img src={previewUrl} alt="uploaded-qr" style={{ maxWidth: '200px', border: '1px solid #ccc' }} />
+        </div>
+      )}
+
       <div style={{ marginTop: '20px', padding: '15px', backgroundColor: statusColor, color: 'white', borderRadius: '5px' }}>
-        {status === 'IDLE' && <p>Awaiting Identity Scan...</p>}
-        {status === 'SCANNING' && <p>Authenticating...</p>}
-        
-        {/* GRANTED Status & Details Card */}
+        {status === 'IDLE' && <p>Awaiting QR Image...</p>}
+        {status === 'SCANNING' && <p>Processing image...</p>}
+
         {status === 'GRANTED' && serverData && (
           <div>
             <h3 style={{ fontSize: '24px', margin: '0 0 10px 0' }}>✅ ACCESS GRANTED</h3>
@@ -121,21 +139,19 @@ const Scanner = () => {
               <p><strong>Name:</strong> {serverData.name}</p>
               <p><strong>Designation:</strong> {serverData.role}</p>
               <p><strong>Email:</strong> {serverData.email}</p>
-              <p><strong>Token Expires:</strong> {serverData.expires}</p>
             </div>
             <button onClick={resetScanner} style={{ padding: '8px 15px', marginTop: '10px', backgroundColor: '#0056b3', color: 'white', border: 'none', cursor: 'pointer' }}>
               SCAN NEXT
             </button>
           </div>
         )}
-        
-        {/* DENIED Status & Error Message */}
+
         {status === 'DENIED' && (
           <div>
             <h3 style={{ fontSize: '24px', margin: '0 0 10px 0' }}>❌ ACCESS DENIED</h3>
             <p style={{ backgroundColor: 'white', color: 'red', padding: '10px', borderRadius: '5px', fontWeight: 'bold' }}>Reason: {errorMsg}</p>
             <button onClick={resetScanner} style={{ padding: '8px 15px', marginTop: '10px', backgroundColor: '#8b0000', color: 'white', border: 'none', cursor: 'pointer' }}>
-              RETRY SCAN
+              RETRY
             </button>
           </div>
         )}
