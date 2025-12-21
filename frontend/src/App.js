@@ -2,6 +2,8 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Link } from 'react-router-dom';
 import AdminDashboard from './pages/AdminDashboard';
 import Scanner from './pages/Scanner';
+import Login from "./pages/Login";
+import SelectRole from "./pages/SelectRole";
 
 function App() {
   return (
@@ -16,6 +18,8 @@ function App() {
         <Routes>
           <Route path="/admin" element={<AdminDashboard />} />
           <Route path="/scan" element={<Scanner />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/select-role" element={<SelectRole />} />
           <Route path="/" element={<AdminDashboard />} /> {/* Default to Admin */}
         </Routes>
       </div>

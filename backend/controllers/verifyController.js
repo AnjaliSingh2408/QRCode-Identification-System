@@ -39,7 +39,7 @@ const decodeQR = (buffer) => {
 
 
 const verifyQRImage = async (req, res) => {
-  console.log("REQ.FILE:", req.file);
+ // console.log("REQ.FILE:", req.file);
 
     if (!req.file) return res.status(400).json({ error: "QR image is required" });
 

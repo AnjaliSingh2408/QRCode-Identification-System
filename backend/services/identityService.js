@@ -6,55 +6,80 @@ import cloudinary from "../config/cloudinary.js";
 
 const createIdentity = async (name, role, email) => {
   try {
-    // 1. QR expiry after 2 days
+    // 1. Check if user already exists
+    const existingUserRes = await pool.query(
+      "SELECT * FROM users WHERE email = $1",
+      [email]
+    );
+
+    let user;
+
+    // 2. QR expiry after 2 days
     const expiryDate = new Date();
     expiryDate.setDate(expiryDate.getDate() + 2);
 
-    // 2. Insert user
-    const newUser = await pool.query(
-      "INSERT INTO users (name, role, email, is_active, qr_expires_at) VALUES ($1, $2, $3, true, $4) RETURNING *",
-      [name, role, email, expiryDate]
-    );
+    if (existingUserRes.rows.length > 0) {
+      // ✅ User exists → UPDATE
+      user = existingUserRes.rows[0];
 
-    const user = newUser.rows[0];
+      await pool.query(
+        `UPDATE users 
+         SET name=$1, role=$2, qr_expires_at=$3, is_active=true 
+         WHERE email=$4`,
+        [name, role, expiryDate, email]
+      );
 
-    // 3. Create JWT token for QR
+    } else {
+      // ✅ New user → INSERT
+      const newUserRes = await pool.query(
+        `INSERT INTO users (name, role, email, is_active, qr_expires_at)
+         VALUES ($1, $2, $3, true, $4)
+         RETURNING *`,
+        [name, role, email, expiryDate]
+      );
+
+      user = newUserRes.rows[0];
+    }
+
+    // 3. JWT for QR
     const token = jwt.sign(
-      { id: user.id, role: user.role },
+      { id: user.id, role },
       SECRET_KEY,
       { expiresIn: "2d" }
     );
 
-    // 4. Generate QR as Base64 Data URL
+    // 4. Generate QR
     const qrDataURL = await QRCode.toDataURL(token);
 
-    // 5. Upload QR to Cloudinary (IMPORTANT: resource_type: "image")
+    // 5. Upload to Cloudinary
     const uploadRes = await cloudinary.uploader.upload(qrDataURL, {
       folder: "qr_codes",
       public_id: `qr_${user.id}`,
-      resource_type: "image" // REQUIRED FOR DATA URL UPLOAD
+      resource_type: "image",
+      overwrite: true
     });
 
     const qrUrl = uploadRes.secure_url;
 
-    // 6. Save QR URL in DB
+    // 6. Save QR URL
     await pool.query(
-      "UPDATE users SET qr_url = $1 WHERE id = $2",
-      [qrUrl, user.id]
+      "UPDATE users SET qr_url=$1 WHERE email=$2",
+      [qrUrl, email]
     );
 
-    // 7. Final Return
+    // 7. Return
     return {
       success: true,
-      user: { ...user, qr_url: qrUrl },
+      user: { ...user, role, qr_url: qrUrl },
       token,
-      qrUrl,
+      qrUrl
     };
 
   } catch (error) {
     console.error("Identity service error:", error);
-    return { success: false, message: "Identity creation failed" };
+    throw error;
   }
 };
+
 
 export default { createIdentity };

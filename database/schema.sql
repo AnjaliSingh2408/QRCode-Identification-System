@@ -6,7 +6,9 @@ CREATE TABLE users (
     id SERIAL PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
     role VARCHAR(50) NOT NULL,          -- e.g. 'Red Ranger'
-    email VARCHAR(255),                 -- Notifications, Contact
+    email VARCHAR(255) ,           -- Google login identifier
+    google_id VARCHAR(255),              -- Google OAuth ID
+    avatar TEXT,                   -- Notifications, Contact
     is_active BOOLEAN DEFAULT TRUE,     -- Manual access revocation
     qr_expires_at TIMESTAMP,            -- QR expiry (2 days)
     qr_url TEXT,                        -- Cloudinary QR URL
